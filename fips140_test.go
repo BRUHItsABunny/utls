@@ -7,13 +7,15 @@ package tls
 import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/fips140"
+	"crypto/internal/boring"
+	"crypto/internal/cryptotest"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/pem"
 	"fmt"
-	"internal/obscuretestdata"
 	"internal/testenv"
 	"math/big"
 	"net"
@@ -23,8 +25,18 @@ import (
 	"time"
 )
 
+var testConfigFIPS140 = &Config{
+	Time:         testTime,
+	Certificates: []Certificate{testECDSAP256Cert, testRSAPSSCert, testEd25519Cert, testMLDSA44Cert, testMLDSA65Cert, testMLDSA87Cert},
+	RootCAs:      testRootCertPool,
+	ServerName:   "test.golang.example",
+}
+
 func allCipherSuitesIncludingTLS13() []uint16 {
-	s := allCipherSuites()
+	s := make([]uint16, 0, len(cipherSuites))
+	for _, suite := range cipherSuites {
+		s = append(s, suite.id)
+	}
 	for _, suite := range cipherSuitesTLS13 {
 		s = append(s, suite.id)
 	}
@@ -41,19 +53,24 @@ func isTLS13CipherSuite(id uint16) bool {
 }
 
 func generateKeyShare(group CurveID) keyShare {
-	key, err := generateECDHEKey(rand.Reader, group)
+	ke, err := keyExchangeForCurveID(group)
 	if err != nil {
 		panic(err)
 	}
-	return keyShare{group: group, data: key.PublicKey().Bytes()}
+	_, shares, err := ke.keyShares(rand.Reader)
+	if err != nil {
+		panic(err)
+	}
+	return shares[0]
 }
 
 func TestFIPSServerProtocolVersion(t *testing.T) {
 	test := func(t *testing.T, name string, v uint16, msg string) {
 		t.Run(name, func(t *testing.T) {
-			serverConfig := testConfig.Clone()
+			serverConfig := testConfigFIPS140.Clone()
 			serverConfig.MinVersion = VersionSSL30
-			clientConfig := testConfig.Clone()
+			serverConfig.MaxVersion = VersionTLS13
+			clientConfig := testConfigFIPS140.Clone()
 			clientConfig.MinVersion = v
 			clientConfig.MaxVersion = v
 			_, _, err := testHandshake(t, clientConfig, serverConfig)
@@ -85,6 +102,10 @@ func TestFIPSServerProtocolVersion(t *testing.T) {
 		test(t, "VersionTLS12", VersionTLS12, "")
 		test(t, "VersionTLS13", VersionTLS13, "")
 	})
+
+	if !fips140.Enforced() {
+		cryptotest.RerunWithFIPS140Enforced(t)
+	}
 }
 
 func isFIPSVersion(v uint16) bool {
@@ -92,24 +113,52 @@ func isFIPSVersion(v uint16) bool {
 }
 
 func isFIPSCipherSuite(id uint16) bool {
+	name := CipherSuiteName(id)
+	if isTLS13CipherSuite(id) {
+		switch id {
+		case TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384:
+			return true
+		case TLS_CHACHA20_POLY1305_SHA256:
+			return false
+		default:
+			panic("unknown TLS 1.3 cipher suite: " + name)
+		}
+	}
 	switch id {
-	case TLS_AES_128_GCM_SHA256,
-		TLS_AES_256_GCM_SHA384,
-		TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+	case TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
 		TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
 		TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
 		TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384:
 		return true
+	case TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256,
+		TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256:
+		// Only for the native module.
+		return !boring.Enabled
 	}
-	return false
+	switch {
+	case strings.Contains(name, "CHACHA20"):
+		return false
+	case strings.HasSuffix(name, "_SHA"): // SHA-1
+		return false
+	case strings.HasPrefix(name, "TLS_RSA"): // RSA kex
+		return false
+	default:
+		panic("unknown cipher suite: " + name)
+	}
 }
 
 func isFIPSCurve(id CurveID) bool {
 	switch id {
-	case CurveP256, CurveP384:
+	case CurveP256, CurveP384, CurveP521:
 		return true
+	case X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, MLKEM1024:
+		// Only for the native module.
+		return !boring.Enabled
+	case X25519:
+		return false
+	default:
+		panic("unknown curve: " + id.String())
 	}
-	return false
 }
 
 func isECDSA(id uint16) bool {
@@ -123,48 +172,45 @@ func isECDSA(id uint16) bool {
 
 func isFIPSSignatureScheme(alg SignatureScheme) bool {
 	switch alg {
-	default:
-		return false
 	case PKCS1WithSHA256,
 		ECDSAWithP256AndSHA256,
 		PKCS1WithSHA384,
 		ECDSAWithP384AndSHA384,
 		PKCS1WithSHA512,
+		ECDSAWithP521AndSHA512,
 		PSSWithSHA256,
 		PSSWithSHA384,
 		PSSWithSHA512:
-		// ok
+		return true
+	case Ed25519, MLDSA44, MLDSA65, MLDSA87:
+		// Only for the native module.
+		return !boring.Enabled
+	case PKCS1WithSHA1, ECDSAWithSHA1:
+		return false
+	default:
+		panic("unknown signature scheme: " + alg.String())
 	}
-	return true
 }
 
 func TestFIPSServerCipherSuites(t *testing.T) {
-	serverConfig := testConfig.Clone()
-	serverConfig.Certificates = make([]Certificate, 1)
-
 	for _, id := range allCipherSuitesIncludingTLS13() {
-		if isECDSA(id) {
-			serverConfig.Certificates[0].Certificate = [][]byte{testECDSACertificate}
-			serverConfig.Certificates[0].PrivateKey = testECDSAPrivateKey
-		} else {
-			serverConfig.Certificates[0].Certificate = [][]byte{testRSACertificate}
-			serverConfig.Certificates[0].PrivateKey = testRSAPrivateKey
-		}
-		serverConfig.BuildNameToCertificate()
 		t.Run(fmt.Sprintf("suite=%s", CipherSuiteName(id)), func(t *testing.T) {
+			serverConfig := testConfigFIPS140.Clone()
 			clientHello := &clientHelloMsg{
 				vers:                         VersionTLS12,
 				random:                       make([]byte, 32),
 				cipherSuites:                 []uint16{id},
 				compressionMethods:           []uint8{compressionNone},
-				supportedCurves:              defaultCurvePreferences(),
+				supportedCurves:              []CurveID{CurveP256},
 				keyShares:                    []keyShare{generateKeyShare(CurveP256)},
 				supportedPoints:              []uint8{pointFormatUncompressed},
 				supportedVersions:            []uint16{VersionTLS12},
-				supportedSignatureAlgorithms: defaultSupportedSignatureAlgorithmsFIPS,
+				supportedSignatureAlgorithms: allowedSignatureAlgorithmsFIPS,
 			}
 			if isTLS13CipherSuite(id) {
 				clientHello.supportedVersions = []uint16{VersionTLS13}
+			} else {
+				serverConfig.CipherSuites = []uint16{id}
 			}
 
 			runWithFIPSDisabled(t, func(t *testing.T) {
@@ -180,27 +226,27 @@ func TestFIPSServerCipherSuites(t *testing.T) {
 			})
 		})
 	}
+
+	if !fips140.Enforced() {
+		cryptotest.RerunWithFIPS140Enforced(t)
+	}
 }
 
 func TestFIPSServerCurves(t *testing.T) {
-	serverConfig := testConfig.Clone()
-	serverConfig.CurvePreferences = nil
-	serverConfig.BuildNameToCertificate()
-
-	for _, curveid := range defaultCurvePreferences() {
-		t.Run(fmt.Sprintf("curve=%d", curveid), func(t *testing.T) {
-			clientConfig := testConfig.Clone()
-			clientConfig.CurvePreferences = []CurveID{curveid}
+	for _, curveid := range curvePreferenceOrder() {
+		t.Run(fmt.Sprintf("curve=%v", curveid), func(t *testing.T) {
+			testConfig := testConfigFIPS140.Clone()
+			testConfig.CurvePreferences = []CurveID{curveid}
 
 			runWithFIPSDisabled(t, func(t *testing.T) {
-				if _, _, err := testHandshake(t, clientConfig, serverConfig); err != nil {
+				if _, _, err := testHandshake(t, testConfig, testConfig); err != nil {
 					t.Fatalf("got error: %v, expected success", err)
 				}
 			})
 
 			// With fipstls forced, bad curves should be rejected.
 			runWithFIPSEnabled(t, func(t *testing.T) {
-				_, _, err := testHandshake(t, clientConfig, serverConfig)
+				_, _, err := testHandshake(t, testConfig, testConfig)
 				if err != nil && isFIPSCurve(curveid) {
 					t.Fatalf("got error: %v, expected success", err)
 				} else if err == nil && !isFIPSCurve(curveid) {
@@ -208,6 +254,10 @@ func TestFIPSServerCurves(t *testing.T) {
 				}
 			})
 		})
+	}
+
+	if !fips140.Enforced() {
+		cryptotest.RerunWithFIPS140Enforced(t)
 	}
 }
 
@@ -228,57 +278,50 @@ func fipsHandshake(t *testing.T, clientConfig, serverConfig *Config) (clientErr,
 
 func TestFIPSServerSignatureAndHash(t *testing.T) {
 	defer func() {
-		testingOnlyForceClientHelloSignatureAlgorithms = nil
+		testingOnlySupportedSignatureAlgorithms = nil
 	}()
+	testenv.SetGODEBUG(t, "tlssha1=1")
 
-	for _, sigHash := range defaultSupportedSignatureAlgorithms {
+	for _, sigHash := range defaultSupportedSignatureAlgorithms() {
 		t.Run(fmt.Sprintf("%v", sigHash), func(t *testing.T) {
-			serverConfig := testConfig.Clone()
-			serverConfig.Certificates = make([]Certificate, 1)
-
-			testingOnlyForceClientHelloSignatureAlgorithms = []SignatureScheme{sigHash}
-
-			sigType, _, _ := typeAndHashFromSignatureScheme(sigHash)
-			switch sigType {
-			case signaturePKCS1v15, signatureRSAPSS:
-				serverConfig.CipherSuites = []uint16{TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256}
-				serverConfig.Certificates[0].Certificate = [][]byte{testRSAPSS2048Certificate}
-				serverConfig.Certificates[0].PrivateKey = testRSAPSS2048PrivateKey
-			case signatureEd25519:
-				serverConfig.CipherSuites = []uint16{TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256}
-				serverConfig.Certificates[0].Certificate = [][]byte{testEd25519Certificate}
-				serverConfig.Certificates[0].PrivateKey = testEd25519PrivateKey
-			case signatureECDSA:
-				serverConfig.CipherSuites = []uint16{TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256}
-				serverConfig.Certificates[0].Certificate = [][]byte{testECDSACertificate}
-				serverConfig.Certificates[0].PrivateKey = testECDSAPrivateKey
+			isMLDSA := sigHash == MLDSA44 || sigHash == MLDSA65 || sigHash == MLDSA87
+			if isMLDSA {
+				cryptotest.MustMinimumFIPS140ModuleVersion(t, "v1.26.0")
 			}
-			serverConfig.BuildNameToCertificate()
+			serverConfig := testConfigFIPS140.Clone()
+			testingOnlySupportedSignatureAlgorithms = []SignatureScheme{sigHash}
 			// PKCS#1 v1.5 signature algorithms can't be used standalone in TLS
-			// 1.3, and the ECDSA ones bind to the curve used.
-			serverConfig.MaxVersion = VersionTLS12
+			// 1.3, and the ECDSA ones bind to the curve used. However, ML-DSA
+			// requires TLS 1.3.
+			if !isMLDSA {
+				serverConfig.MaxVersion = VersionTLS12
+			}
 
 			runWithFIPSDisabled(t, func(t *testing.T) {
-				clientErr, serverErr := fipsHandshake(t, testConfig, serverConfig)
+				clientErr, serverErr := fipsHandshake(t, testConfigFIPS140, serverConfig)
 				if clientErr != nil {
-					t.Fatalf("expected handshake with %#x to succeed; client error: %v; server error: %v", sigHash, clientErr, serverErr)
+					t.Fatalf("expected handshake with %v to succeed; client error: %v; server error: %v", sigHash, clientErr, serverErr)
 				}
 			})
 
 			// With fipstls forced, bad curves should be rejected.
 			runWithFIPSEnabled(t, func(t *testing.T) {
-				clientErr, _ := fipsHandshake(t, testConfig, serverConfig)
+				clientErr, _ := fipsHandshake(t, testConfigFIPS140, serverConfig)
 				if isFIPSSignatureScheme(sigHash) {
 					if clientErr != nil {
-						t.Fatalf("expected handshake with %#x to succeed; err=%v", sigHash, clientErr)
+						t.Fatalf("expected handshake with %v to succeed; err=%v", sigHash, clientErr)
 					}
 				} else {
 					if clientErr == nil {
-						t.Fatalf("expected handshake with %#x to fail, but it succeeded", sigHash)
+						t.Fatalf("expected handshake with %v to fail, but it succeeded", sigHash)
 					}
 				}
 			})
 		})
+	}
+
+	if !fips140.Enforced() {
+		cryptotest.RerunWithFIPS140Enforced(t)
 	}
 }
 
@@ -294,15 +337,15 @@ func testFIPSClientHello(t *testing.T) {
 	defer c.Close()
 	defer s.Close()
 
-	clientConfig := testConfig.Clone()
+	clientConfig := testConfigFIPS140.Clone()
 	// All sorts of traps for the client to avoid.
 	clientConfig.MinVersion = VersionSSL30
 	clientConfig.MaxVersion = VersionTLS13
-	clientConfig.CipherSuites = allCipherSuites()
-	clientConfig.CurvePreferences = defaultCurvePreferences()
+	clientConfig.CipherSuites = allCipherSuitesIncludingTLS13()
+	clientConfig.CurvePreferences = curvePreferenceOrder()
 
 	go Client(c, clientConfig).Handshake()
-	srv := Server(s, testConfig)
+	srv := Server(s, testConfigFIPS140)
 	msg, err := srv.readHandshake(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -322,12 +365,12 @@ func testFIPSClientHello(t *testing.T) {
 	}
 	for _, id := range hello.cipherSuites {
 		if !isFIPSCipherSuite(id) {
-			t.Errorf("client offered disallowed suite %#x", id)
+			t.Errorf("client offered disallowed suite %v", CipherSuiteName(id))
 		}
 	}
 	for _, id := range hello.supportedCurves {
 		if !isFIPSCurve(id) {
-			t.Errorf("client offered disallowed curve %d", id)
+			t.Errorf("client offered disallowed curve %v", id)
 		}
 	}
 	for _, sigHash := range hello.supportedSignatureAlgorithms {
@@ -363,17 +406,27 @@ func TestFIPSCertAlgs(t *testing.T) {
 
 	L1_I := fipsCert(t, "L1_I", fipsECDSAKey(t, elliptic.P384()), I_R1, fipsCertLeaf|fipsCertFIPSOK)
 	L2_I := fipsCert(t, "L2_I", fipsRSAKey(t, 1024), I_R1, fipsCertLeaf)
+	var L3_I *fipsCertificate
+	if fips140.Version() != "v1.0.0" {
+		// ML-DSA is not implemented by the Go+BoringCrypto FIPS 140 module.
+		mldsaFlags := fipsCertLeaf | fipsCertFIPSOK
+		if boring.Enabled {
+			mldsaFlags = fipsCertLeaf
+		}
+		L3_I = fipsCert(t, "L3_I", fipsMLDSAKey(t, mldsa.MLDSA44()), I_R1, mldsaFlags)
+	}
 
 	// client verifying server cert
-	testServerCert := func(t *testing.T, desc string, pool *x509.CertPool, key interface{}, list [][]byte, ok bool) {
-		clientConfig := testConfig.Clone()
+	testServerCert := func(t *testing.T, desc string, pool *x509.CertPool, key any, list [][]byte, ok bool) {
+		clientConfig := testConfigFIPS140.Clone()
 		clientConfig.RootCAs = pool
 		clientConfig.InsecureSkipVerify = false
 		clientConfig.ServerName = "example.com"
+		clientConfig.Time = func() time.Time { return time.Unix(0, 0) }
 
-		serverConfig := testConfig.Clone()
+		serverConfig := testConfigFIPS140.Clone()
 		serverConfig.Certificates = []Certificate{{Certificate: list, PrivateKey: key}}
-		serverConfig.BuildNameToCertificate()
+		serverConfig.Time = func() time.Time { return time.Unix(0, 0) }
 
 		clientErr, _ := fipsHandshake(t, clientConfig, serverConfig)
 
@@ -393,14 +446,16 @@ func TestFIPSCertAlgs(t *testing.T) {
 	}
 
 	// server verifying client cert
-	testClientCert := func(t *testing.T, desc string, pool *x509.CertPool, key interface{}, list [][]byte, ok bool) {
-		clientConfig := testConfig.Clone()
-		clientConfig.ServerName = "example.com"
+	testClientCert := func(t *testing.T, desc string, pool *x509.CertPool, key any, list [][]byte, ok bool) {
+		clientConfig := testConfigFIPS140.Clone()
+		clientConfig.InsecureSkipVerify = true
 		clientConfig.Certificates = []Certificate{{Certificate: list, PrivateKey: key}}
+		clientConfig.Time = func() time.Time { return time.Unix(0, 0) }
 
-		serverConfig := testConfig.Clone()
+		serverConfig := testConfigFIPS140.Clone()
 		serverConfig.ClientCAs = pool
 		serverConfig.ClientAuth = RequireAndVerifyClientCert
+		serverConfig.Time = func() time.Time { return time.Unix(0, 0) }
 
 		_, serverErr := fipsHandshake(t, clientConfig, serverConfig)
 
@@ -427,11 +482,19 @@ func TestFIPSCertAlgs(t *testing.T) {
 	runWithFIPSDisabled(t, func(t *testing.T) {
 		testServerCert(t, "basic", r1pool, L2_I.key, [][]byte{L2_I.der, I_R1.der}, true)
 		testClientCert(t, "basic (client cert)", r1pool, L2_I.key, [][]byte{L2_I.der, I_R1.der}, true)
+		if L3_I != nil {
+			testServerCert(t, "basic ML-DSA", r1pool, L3_I.key, [][]byte{L3_I.der, I_R1.der}, true)
+			testClientCert(t, "basic ML-DSA (client cert)", r1pool, L3_I.key, [][]byte{L3_I.der, I_R1.der}, true)
+		}
 	})
 
 	runWithFIPSEnabled(t, func(t *testing.T) {
 		testServerCert(t, "basic (fips)", r1pool, L2_I.key, [][]byte{L2_I.der, I_R1.der}, false)
 		testClientCert(t, "basic (fips, client cert)", r1pool, L2_I.key, [][]byte{L2_I.der, I_R1.der}, false)
+		if L3_I != nil {
+			testServerCert(t, "basic ML-DSA (fips)", r1pool, L3_I.key, [][]byte{L3_I.der, I_R1.der}, L3_I.fipsOK)
+			testClientCert(t, "basic ML-DSA (fips, client cert)", r1pool, L3_I.key, [][]byte{L3_I.der, I_R1.der}, L3_I.fipsOK)
+		}
 	})
 
 	if t.Failed() {
@@ -529,17 +592,25 @@ func fipsECDSAKey(t *testing.T, curve elliptic.Curve) *ecdsa.PrivateKey {
 	return k
 }
 
+func fipsMLDSAKey(t *testing.T, params mldsa.Parameters) *mldsa.PrivateKey {
+	k, err := mldsa.GenerateKey(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
 type fipsCertificate struct {
 	name      string
 	org       string
 	parentOrg string
 	der       []byte
 	cert      *x509.Certificate
-	key       interface{}
+	key       any
 	fipsOK    bool
 }
 
-func fipsCert(t *testing.T, name string, key interface{}, parent *fipsCertificate, mode int) *fipsCertificate {
+func fipsCert(t *testing.T, name string, key any, parent *fipsCertificate, mode int) *fipsCertificate {
 	org := name
 	parentOrg := ""
 	if i := strings.Index(org, "_"); i >= 0 {
@@ -566,7 +637,7 @@ func fipsCert(t *testing.T, name string, key interface{}, parent *fipsCertificat
 	}
 
 	var pcert *x509.Certificate
-	var pkey interface{}
+	var pkey any
 	if parent != nil {
 		pcert = parent.cert
 		pkey = parent.key
@@ -575,7 +646,7 @@ func fipsCert(t *testing.T, name string, key interface{}, parent *fipsCertificat
 		pkey = key
 	}
 
-	var pub interface{}
+	var pub any
 	var desc string
 	switch k := key.(type) {
 	case *rsa.PrivateKey:
@@ -584,6 +655,9 @@ func fipsCert(t *testing.T, name string, key interface{}, parent *fipsCertificat
 	case *ecdsa.PrivateKey:
 		pub = &k.PublicKey
 		desc = "ECDSA-" + k.Curve.Params().Name
+	case *mldsa.PrivateKey:
+		pub = k.PublicKey()
+		desc = k.PublicKey().Parameters().String()
 	default:
 		t.Fatalf("invalid key %T", key)
 	}
@@ -599,75 +673,10 @@ func fipsCert(t *testing.T, name string, key interface{}, parent *fipsCertificat
 
 	fipsOK := mode&fipsCertFIPSOK != 0
 	runWithFIPSEnabled(t, func(t *testing.T) {
-		if fipsAllowCert(cert) != fipsOK {
+		if isCertificateAllowedFIPS(cert) != fipsOK {
 			t.Errorf("fipsAllowCert(cert with %s key) = %v, want %v", desc, !fipsOK, fipsOK)
 		}
 	})
 
 	return &fipsCertificate{name, org, parentOrg, der, cert, key, fipsOK}
-}
-
-// A self-signed test certificate with an RSA key of size 2048, for testing
-// RSA-PSS with SHA512. SAN of example.golang.
-var (
-	testRSAPSS2048Certificate []byte
-	testRSAPSS2048PrivateKey  *rsa.PrivateKey
-)
-
-func init() {
-	block, _ := pem.Decode(obscuretestdata.Rot13([]byte(`
------ORTVA PREGVSVPNGR-----
-ZVVP/mPPNrrtNjVONtVENYUUK/xu4+4mZH9QnemORpDjQDLWXbMVuipANDRYODNj
-RwRDZN4TN1HRPuZUDJAgMFOQomNrSj0kZGNkZQRkAGN0ZQInSj0lZQRlZwxkAGN0
-ZQInZOVkRQNBOtAIONbGO0SwoJHtD28jttRvZN0TPFdTFVo3QDRONDHNN4VOQjNj
-ttRXNbVONDPs8sx0A6vrPOK4VBIVsXvgg4xTpBDYrvzPsfwddUplfZVITRgSFZ6R
-4Nl141s/7VdqJ0HgVdAo4CKuEBVQ7lQkE284kY6KoPhi/g5uC3HpruLp3uzYvlIq
-ZxMDvMJgsHHWs/1dBgZ+buAt59YEJc4q+6vK0yn1WY3RjPVpxxAwW9uDoS7Co2PF
-+RF9Lb55XNnc8XBoycpE8ZOFA38odajwsDqPKiBRBwnz2UHkXmRSK5ZN+sN0zr4P
-vbPpPEYJXy+TbA9S8sNOsbM+G+2rny4QYhB95eKE8FeBVIOu3KSBe/EIuwgKpAIS
-MXpiQg6q68I6wNXNLXz5ayw9TCcq4i+eNtZONNTwHQOBZN4TN1HqQjRO/jDRNjVS
-bQNGOtAIUFHRQQNXOtteOtRSODpQNGNZOtAIUEZONs8RNwNNZOxTN1HqRDDFZOPP
-QzI4LJ1joTHhM29fLJ5aZN0TPFdTFVo3QDROPjHNN4VONDPBbLfIpSPOuobdr3JU
-qP6I7KKKRPzawu01e8u80li0AE379aFQ3pj2Z+UXinKlfJdey5uwTIXj0igjQ81e
-I4WmQh7VsVbt5z8+DAP+7YdQMfm88iQXBefblFIBzHPtzPXSKrj+YN+rB/vDRWGe
-7rafqqBrKWRc27Rq5iJ+xzJJ3Dztyp2Tjl8jSeZQVdaeaBmON4bPaQRtgKWg0mbt
-aEjosRZNJv1nDEl5qG9XN3FC9zb5FrGSFmTTUvR4f4tUHr7wifNSS2dtgQ6+jU6f
-m9o6fukaP7t5VyOXuV7FIO/Hdg2lqW+xU1LowZpVd6ANZ5rAZXtMhWe3+mjfFtju
-TAnR
------RAQ PREGVSVPNGR-----`)))
-	testRSAPSS2048Certificate = block.Bytes
-
-	block, _ = pem.Decode(obscuretestdata.Rot13([]byte(`
------ORTVA EFN CEVINGR XRL-----
-ZVVRcNVONNXPNDRNa/U5AQrbattI+PQyFUlbeorWOaQxP3bcta7V6du3ZeQPSEuY
-EHwBuBNZgrAK/+lXaIgSYFXwJ+Q14HGvN+8t8HqiBZF+y2jee/7rLG91UUbJUA4M
-v4fyKGWTHVzIeK1SPK/9nweGCdVGLBsF0IdrUshby9WJgFF9kZNvUWWQLlsLHTkr
-m29txiuRiJXBrFtTdsPwz5nKRsQNHwq/T6c8V30UDy7muQb2cgu1ZFfkOI+GNCaj
-AWahNbdNaNxF1vcsudQsEsUjNK6Tsx/gazcrNl7wirn10sRdmvSDLq1kGd/0ILL7
-I3QIEJFaYj7rariSrbjPtTPchM5L/Ew6KrY/djVQNDNONbVONDPAcZMvsq/it42u
-UqPiYhMnLF0E7FhaSycbKRfygTqYSfac0VsbWM/htSDOFNVVsYjZhzH6bKN1m7Hi
-98nVLI61QrCeGPQIQSOfUoAzC8WNb8JgohfRojq5mlbO7YLT2+pyxWxyJR73XdHd
-ezV+HWrlFpy2Tva7MGkOKm1JCOx9IjpajxrnKctNFVOJ23suRPZ9taLRRjnOrm5G
-6Zr8q1gUgLDi7ifXr7eb9j9/UXeEKrwdLXX1YkxusSevlI+z8YMWMa2aKBn6T3tS
-Ao8Dx1Hx5CHORAOzlZSWuG4Z/hhFd4LgZeeB2tv8D+sCuhTmp5FfuLXEOc0J4C5e
-zgIPgRSENbTONZRAOVSYeI2+UfTw0kLSnfXbi/DCr6UFGE1Uu2VMBAc+bX4bfmJR
-wOG4IpaVGzcy6gP1Jl4TpekwAtXVSMNw+1k1YHHYqbeKxhT8le0gNuT9mAlsJfFl
-CeFbiP0HIome8Wkkyn+xDIkRDDdJDkCyRIhY8xKnVQN6Ylg1Uchn2YiCNbTONADM
-p6Yd2G7+OkYkAqv2z8xMmrw5xtmOc/KqIfoSJEyroVK2XeSUfeUmG9CHx3QR1iMX
-Z6cmGg94aDuJFxQtPnj1FbuRyW3USVSjphfS1FWNp3cDrcq8ht6VLqycQZYgOw/C
-/5C6OIHgtb05R4+V/G3vLngztyDkGgyM0ExFI2yyNbTONYBKxXSK7nuCis0JxfQu
-hGshSBGCbbjtDT0RctJ0jEqPkrt/WYvp3yFQ0tfggDI2JfErpelJpknryEt10EzB
-38OobtzunS4kitfFihwBsvMGR8bX1G43Z+6AXfVyZY3LVYocH/9nWkCJl0f2QdQe
-pDWuMeyx+cmwON7Oas/HEqjkNbTNXE/PAj14Q+zeY3LYoovPKvlqdkIjki5cqMqm
-8guv3GApfJP4vTHEqpIdosHvaICqWvKr/Xnp3JTPrEWnSItoXNBkYgv1EO5ZxVut
-Q8rlhcOdx4J1Y1txekdfqw4GSykxjZljwy2R2F4LlD8COg6I04QbIEMfVXmdm+CS
-HvbaCd0PtLOPLKidvbWuCrjxBd/L5jeQOrMJ1SDX5DQ9J5Z8/5mkq4eqiWgwuoWc
-bBegiZqey6hcl9Um4OWQ3SKjISvCSR7wdrAdv0S21ivYkOCZZQ3HBQS6YY5RlYvE
-9I4kIZF8XKkit7ekfhdmZCfpIvnJHY6JAIOufQ2+92qUkFKmm5RWXD==
------RAQ EFN CEVINGR XRL-----`)))
-	var err error
-	testRSAPSS2048PrivateKey, err = x509.ParsePKCS1PrivateKey(block.Bytes)
-	if err != nil {
-		panic(err)
-	}
 }

@@ -1,6 +1,7 @@
 package tls
 
 import (
+	"crypto/hpke"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -9,7 +10,6 @@ import (
 	"sync"
 
 	"github.com/refraction-networking/utls/dicttls"
-	"github.com/refraction-networking/utls/internal/hpke"
 	"golang.org/x/crypto/cryptobyte"
 )
 
@@ -109,18 +109,27 @@ func (g *GREASEEncryptedClientHelloExtension) init() error {
 		}
 
 		if len(g.EncapsulatedKey) == 0 {
-			kem := uint16(defaultHpkeKem)
-
-			echPK, err := hpke.ParseHPKEPublicKey(uint16(kem), dummyX25519PublicKey)
+			kem, err := hpke.NewKEM(uint16(defaultHpkeKem))
+			if err != nil {
+				initErr = fmt.Errorf("tls: grease ech: unsupported KEM: %w", err)
+				return
+			}
+			echPK, err := kem.NewPublicKey(dummyX25519PublicKey)
 			if err != nil {
 				initErr = fmt.Errorf("tls: grease ech: failed to parse dummy public key: %w", err)
 				return
 			}
-			suite := echCipher{
-				KDFID:  defaultHpkeKdf,
-				AEADID: defaultHpkeAead,
+			kdf, err := hpke.NewKDF(uint16(defaultHpkeKdf))
+			if err != nil {
+				initErr = fmt.Errorf("tls: grease ech: unsupported KDF: %w", err)
+				return
 			}
-			g.EncapsulatedKey, _, err = hpke.SetupSender(kem, suite.KDFID, suite.AEADID, echPK, []byte{})
+			aead, err := hpke.NewAEAD(uint16(defaultHpkeAead))
+			if err != nil {
+				initErr = fmt.Errorf("tls: grease ech: unsupported AEAD: %w", err)
+				return
+			}
+			g.EncapsulatedKey, _, err = hpke.NewSender(echPK, kdf, aead, []byte{})
 			if err != nil {
 				initErr = fmt.Errorf("tls: grease ech: failed to setup encapsulated key: %w", err)
 				return

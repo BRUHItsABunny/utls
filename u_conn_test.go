@@ -283,11 +283,10 @@ func testUTLSHandshakeClientECDHE_ECDSA_AES128_CBC_SHA(t *testing.T, hello hello
 	config := getUTLSTestConfig()
 	opensslCipherName := "ECDHE-ECDSA-AES128-SHA"
 	test := &clientTest{
-		name:   "UTLS-" + opensslCipherName + "-" + hello.helloName(),
-		args:   []string{"-cipher", opensslCipherName},
-		cert:   testECDSACertificate,
-		key:    testECDSAPrivateKey,
-		config: config,
+		name:       "UTLS-" + opensslCipherName + "-" + hello.helloName(),
+		args:       []string{"-cipher", opensslCipherName},
+		serverCert: &testECDSAP256Cert,
+		config:     config,
 	}
 
 	runUTLSClientTestTLS12(t, test, hello)
@@ -297,11 +296,10 @@ func testUTLSHandshakeClientECDHE_ECDSA_AES256_CBC_SHA(t *testing.T, hello hello
 	config := getUTLSTestConfig()
 	opensslCipherName := "ECDHE-ECDSA-AES256-SHA"
 	test := &clientTest{
-		name:   "UTLS-" + opensslCipherName + "-" + hello.helloName(),
-		args:   []string{"-cipher", opensslCipherName},
-		cert:   testECDSACertificate,
-		key:    testECDSAPrivateKey,
-		config: config,
+		name:       "UTLS-" + opensslCipherName + "-" + hello.helloName(),
+		args:       []string{"-cipher", opensslCipherName},
+		serverCert: &testECDSAP256Cert,
+		config:     config,
 	}
 
 	runUTLSClientTestTLS12(t, test, hello)
@@ -324,11 +322,10 @@ func testUTLSHandshakeClientECDHE_ECDSA_AES128_GCM_SHA256(t *testing.T, hello he
 
 	opensslCipherName := "ECDHE-ECDSA-AES128-GCM-SHA256"
 	test := &clientTest{
-		name:   "UTLS-" + opensslCipherName + "-" + hello.helloName(),
-		args:   []string{"-cipher", opensslCipherName},
-		cert:   testECDSACertificate,
-		key:    testECDSAPrivateKey,
-		config: config,
+		name:       "UTLS-" + opensslCipherName + "-" + hello.helloName(),
+		args:       []string{"-cipher", opensslCipherName},
+		serverCert: &testECDSAP256Cert,
+		config:     config,
 	}
 
 	runUTLSClientTestTLS12(t, test, hello)
@@ -351,11 +348,10 @@ func testUTLSHandshakeClientECDHE_ECDSA_AES256_GCM_SHA256(t *testing.T, hello he
 	config := getUTLSTestConfig()
 	opensslCipherName := "ECDHE-ECDSA-AES256-GCM-SHA256"
 	test := &clientTest{
-		name:   "UTLS-" + opensslCipherName + "-" + hello.helloName(),
-		args:   []string{"-cipher", opensslCipherName},
-		cert:   testECDSACertificate,
-		key:    testECDSAPrivateKey,
-		config: config,
+		name:       "UTLS-" + opensslCipherName + "-" + hello.helloName(),
+		args:       []string{"-cipher", opensslCipherName},
+		serverCert: &testECDSAP256Cert,
+		config:     config,
 	}
 
 	runUTLSClientTestTLS12(t, test, hello)
@@ -430,11 +426,10 @@ func testUTLSHandshakeClientECDHE_ECDSA_WITH_CHACHA20_POLY1305(t *testing.T, hel
 	config.CipherSuites = []uint16{TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305}
 	opensslCipherName := "ECDHE-ECDSA-CHACHA20-POLY1305"
 	test := &clientTest{
-		name:   "UTLS-" + opensslCipherName + "-" + hello.helloName(),
-		args:   []string{"-cipher", opensslCipherName},
-		config: config,
-		cert:   testECDSACertificate,
-		key:    testECDSAPrivateKey,
+		name:       "UTLS-" + opensslCipherName + "-" + hello.helloName(),
+		args:       []string{"-cipher", opensslCipherName},
+		config:     config,
+		serverCert: &testECDSAP256Cert,
 	}
 
 	runUTLSClientTestTLS12(t, test, hello)

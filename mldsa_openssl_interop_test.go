@@ -2,12 +2,14 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-//go:build opensslinterop && !nomldsa
+//go:build opensslinterop
 
 package tls
 
 import (
 	"bytes"
+	"crypto"
+	"crypto/mldsa"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -21,6 +23,28 @@ import (
 )
 
 const opensslInteropImage = "alpine:edge"
+
+// expectMLDSAPublicKey asserts that pub is an ML-DSA key of the given scheme.
+func expectMLDSAPublicKey(t *testing.T, pub crypto.PublicKey, want SignatureScheme) {
+	t.Helper()
+
+	key, ok := pub.(*mldsa.PublicKey)
+	if !ok {
+		t.Fatalf("PublicKey = %T, want *mldsa.PublicKey", pub)
+	}
+	var got SignatureScheme
+	switch key.Parameters() {
+	case mldsa.MLDSA44():
+		got = MLDSA44
+	case mldsa.MLDSA65():
+		got = MLDSA65
+	case mldsa.MLDSA87():
+		got = MLDSA87
+	}
+	if got != want {
+		t.Fatalf("ML-DSA signature scheme = %v, want %v", got, want)
+	}
+}
 
 func TestOpenSSLMLDSAInterop(t *testing.T) {
 	requireDocker(t)
@@ -142,28 +166,16 @@ func TestOpenSSLMLDSAInterop(t *testing.T) {
 		expectMLDSAPublicKey(t, client.ConnectionState().PeerCertificates[0].PublicKey, MLDSA44)
 		client.Close()
 
-		// Whether the ML-DSA-issued chain itself verifies depends on the
-		// backend: crypto/x509 checks ML-DSA certificate signatures natively
-		// from Go 1.27 on, while the CIRCL fallback can only supply the leaf
-		// public key and leaves the chain unverifiable.
-		verifyingConfig := &Config{
+		// crypto/x509 verifies ML-DSA certificate signatures natively as of
+		// Go 1.27, so an ML-DSA-issued chain now validates against its own root.
+		client = dialUTLSWithRetry(t, hostAddr, &Config{
 			ServerName: "localhost",
 			RootCAs:    loadInteropCertPool(t, workDir, "mldsa-ca.crt"),
 			MinVersion: VersionTLS13,
 			MaxVersion: VersionTLS13,
-		}
-		if mldsaChainVerificationSupported {
-			client := dialUTLSWithRetry(t, hostAddr, verifyingConfig, HelloChrome_150)
-			expectMLDSAPublicKey(t, client.ConnectionState().PeerCertificates[0].PublicKey, MLDSA44)
-			client.Close()
-			return
-		}
-		err := utlsHandshakeErr(t, hostAddr, verifyingConfig, HelloChrome_150)
-		var unknownAuthority x509.UnknownAuthorityError
-		if !errors.As(err, &unknownAuthority) {
-			t.Fatalf("handshake error = %v, want x509.UnknownAuthorityError", err)
-		}
-		t.Logf("pure ML-DSA chain rejected as expected: %v", err)
+		}, HelloChrome_150)
+		expectMLDSAPublicKey(t, client.ConnectionState().PeerCertificates[0].PublicKey, MLDSA44)
+		client.Close()
 	})
 }
 

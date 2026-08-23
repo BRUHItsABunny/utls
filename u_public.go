@@ -7,7 +7,6 @@ package tls
 import (
 	"crypto"
 	"crypto/ecdh"
-	"crypto/mlkem"
 	"crypto/x509"
 	"hash"
 	"time"
@@ -925,9 +924,12 @@ func (kpk *kemPrivateKey) ToPublic() *KemPrivateKey {
 }
 
 type KeySharePrivateKeys struct {
-	CurveID    CurveID
-	Ecdhe      *ecdh.PrivateKey
-	Mlkem      *mlkem.DecapsulationKey768
+	CurveID CurveID
+	Ecdhe   *ecdh.PrivateKey
+	// Mlkem was *mlkem.DecapsulationKey768 before Go 1.27; crypto/tls widened
+	// it to an interface so ML-KEM-1024 hybrids (SecP384r1MLKEM1024, MLKEM1024)
+	// can share the same field. *mlkem.DecapsulationKey768 still satisfies it.
+	Mlkem      crypto.Decapsulator
 	MlkemEcdhe *ecdh.PrivateKey
 }
 

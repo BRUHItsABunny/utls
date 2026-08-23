@@ -91,7 +91,7 @@ func Builder() string {
 	return os.Getenv("GO_BUILDER_NAME")
 }
 
-// HasGoBuild reports whether the current system can build programs with ``go build''
+// HasGoBuild reports whether the current system can build programs with “go build”
 // and then run them with os.StartProcess or exec.Command.
 func HasGoBuild() bool {
 	if os.Getenv("GO_GCFLAGS") != "" {
@@ -108,7 +108,7 @@ func HasGoBuild() bool {
 	return true
 }
 
-// MustHaveGoBuild checks that the current system can build programs with ``go build''
+// MustHaveGoBuild checks that the current system can build programs with “go build”
 // and then run them with os.StartProcess or exec.Command.
 // If not, MustHaveGoBuild calls t.Skip with an explanation.
 func MustHaveGoBuild(t testing.TB) {
@@ -120,13 +120,13 @@ func MustHaveGoBuild(t testing.TB) {
 	}
 }
 
-// HasGoRun reports whether the current system can run programs with ``go run.''
+// HasGoRun reports whether the current system can run programs with “go run.”
 func HasGoRun() bool {
 	// For now, having go run and having go build are the same.
 	return HasGoBuild()
 }
 
-// MustHaveGoRun checks that the current system can run programs with ``go run.''
+// MustHaveGoRun checks that the current system can run programs with “go run.”
 // If not, MustHaveGoRun calls t.Skip with an explanation.
 func MustHaveGoRun(t testing.TB) {
 	if !HasGoRun() {
@@ -420,4 +420,31 @@ func RunWithTimeout(t testing.TB, cmd *exec.Cmd) ([]byte, error) {
 	close(done)
 
 	return b.Bytes(), err
+}
+
+// [uTLS] Shims for the parts of internal/testenv that upstream crypto/tls
+// tests use but that are not part of this vendored copy.
+
+// SetGODEBUG sets the GODEBUG environment variable for the duration of the
+// test. Upstream's version also refreshes the parsed godebug state; uTLS does
+// not vendor internal/godebug, so this only affects code reading the variable
+// directly.
+func SetGODEBUG(t testing.TB, value string) {
+	t.Setenv("GODEBUG", value)
+}
+
+// MustHaveSource skips the test if the Go source tree is unavailable.
+func MustHaveSource(t testing.TB) {
+	if !HasSrc() {
+		t.Skipf("skipping test: no source tree available on %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+}
+
+// Command is a simplified stand-in for internal/testenv.Command. Upstream's
+// version adds test-deadline-aware timeouts and interrupt handling; this one
+// just builds the command and skips the test if exec is unavailable.
+func Command(t testing.TB, name string, args ...string) *exec.Cmd {
+	t.Helper()
+	MustHaveExec(t)
+	return exec.Command(name, args...)
 }

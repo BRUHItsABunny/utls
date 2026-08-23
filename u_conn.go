@@ -334,7 +334,7 @@ func (c *UConn) handshakeContext(ctx context.Context) (ret error) {
 	// The interrupter goroutine waits for the input context to be done and
 	// closes the connection if this happens before the function returns.
 	if c.quic != nil {
-		c.quic.cancelc = handshakeCtx.Done()
+		c.quic.ctx = handshakeCtx
 		c.quic.cancel = cancel
 	} else if ctx.Done() != nil {
 		done := make(chan struct{})

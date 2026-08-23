@@ -5,14 +5,15 @@ package tls
 import (
 	"crypto"
 	"testing"
-
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
-	"github.com/cloudflare/circl/sign/mldsa/mldsa87"
 )
 
+// mldsaTestKeyGens is provided per ML-DSA backend: crypto/mldsa on Go 1.27 and
+// later (mldsa_go127_test.go), CIRCL on older toolchains (mldsa_circl_test.go).
+
 func TestLegacyTypeAndHashRejectsMLDSA(t *testing.T) {
-	pub, _, err := mldsa44.GenerateKey(nil)
+	requireMLDSA(t)
+
+	pub, _, err := mldsaTestKeyGens()[0].gen()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,39 +22,20 @@ func TestLegacyTypeAndHashRejectsMLDSA(t *testing.T) {
 	}
 }
 
-func TestMLDSACIRCLVerifyHandshakeSignature(t *testing.T) {
-	tests := []struct {
-		name string
-		gen  func() (crypto.PublicKey, crypto.Signer, error)
-	}{
-		{
-			name: "mldsa44",
-			gen: func() (crypto.PublicKey, crypto.Signer, error) {
-				pub, priv, err := mldsa44.GenerateKey(nil)
-				return pub, priv, err
-			},
-		},
-		{
-			name: "mldsa65",
-			gen: func() (crypto.PublicKey, crypto.Signer, error) {
-				pub, priv, err := mldsa65.GenerateKey(nil)
-				return pub, priv, err
-			},
-		},
-		{
-			name: "mldsa87",
-			gen: func() (crypto.PublicKey, crypto.Signer, error) {
-				pub, priv, err := mldsa87.GenerateKey(nil)
-				return pub, priv, err
-			},
-		},
-	}
+func TestMLDSAVerifyHandshakeSignature(t *testing.T) {
+	requireMLDSA(t)
 
-	for _, test := range tests {
+	for _, test := range mldsaTestKeyGens() {
 		t.Run(test.name, func(t *testing.T) {
 			pub, priv, err := test.gen()
 			if err != nil {
 				t.Fatal(err)
+			}
+			if got, ok := mldsaSignatureSchemeForPublicKey(pub); !ok || got != test.scheme {
+				t.Fatalf("mldsaSignatureSchemeForPublicKey(%T) = %v, %v; want %v, true", pub, got, ok, test.scheme)
+			}
+			if !isMLDSAPrivateKey(priv) {
+				t.Fatalf("isMLDSAPrivateKey(%T) = false, want true", priv)
 			}
 			msg := []byte("uTLS ML-DSA CertificateVerify input")
 			sig, err := priv.Sign(nil, msg, crypto.Hash(0))
@@ -72,7 +54,9 @@ func TestMLDSACIRCLVerifyHandshakeSignature(t *testing.T) {
 }
 
 func TestVerifyHandshakeSignatureMLDSARequiresDirectSigning(t *testing.T) {
-	pub, priv, err := mldsa44.GenerateKey(nil)
+	requireMLDSA(t)
+
+	pub, priv, err := mldsaTestKeyGens()[0].gen()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,6 +71,8 @@ func TestVerifyHandshakeSignatureMLDSARequiresDirectSigning(t *testing.T) {
 }
 
 func TestSelectSignatureSchemeMLDSARequiresTLS13(t *testing.T) {
+	requireMLDSA(t)
+
 	cert, err := X509KeyPair([]byte(testMLDSA44CertPEM), []byte(testingKeyToPrivateKeyPEM(testMLDSA44KeyPEM)))
 	if err != nil {
 		t.Fatal(err)

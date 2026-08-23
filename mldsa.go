@@ -1,5 +1,18 @@
 package tls
 
+// ML-DSA (FIPS 204) support has three backends, selected at build time:
+//
+//   - Go 1.27 and later: crypto/mldsa, via mldsa_go127.go. crypto/x509 handles
+//     ML-DSA subject public keys and certificate signatures natively, so
+//     ML-DSA certificates may be issued by ML-DSA CAs. Unavailable when
+//     building against the FIPS 140-3 Go Cryptographic Module v1.0.0.
+//   - Go 1.24 through 1.26: github.com/cloudflare/circl, via mldsa_circl.go.
+//     Only the leaf public key is recovered; chain signatures still go through
+//     crypto/x509, so ML-DSA leaves must be issued by classical CAs.
+//   - The nomldsa build tag: no ML-DSA at all, via mldsa_off.go.
+//
+// Use goMLDSASupported to test at runtime whether a working backend is present.
+
 import (
 	"crypto"
 	"errors"

@@ -8,7 +8,20 @@ import (
 	"testing"
 )
 
-func TestParseCertificatePatchesMLDSAPublicKey(t *testing.T) {
+// requireMLDSA skips a test when the build has no working ML-DSA backend.
+// That is the case under the nomldsa tag (where these files are not built at
+// all) and, on Go 1.27+, when building against the FIPS 140-3 Go Cryptographic
+// Module v1.0.0, which predates ML-DSA.
+func requireMLDSA(t *testing.T) {
+	t.Helper()
+	if !goMLDSASupported() {
+		t.Skip("ML-DSA is unavailable in this build")
+	}
+}
+
+func TestParseCertificateMLDSAPublicKey(t *testing.T) {
+	requireMLDSA(t)
+
 	tests := []struct {
 		name    string
 		certPEM string

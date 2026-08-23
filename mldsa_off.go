@@ -35,3 +35,5 @@ func parseCertificate(der []byte) (*x509.Certificate, error) {
 func parseMLDSAPrivateKey(der []byte) (crypto.PrivateKey, error) {
 	return nil, errors.New("tls: ML-DSA support is disabled by the nomldsa build tag")
 }
+
+const mldsaChainVerificationSupported = false

@@ -1,4 +1,4 @@
-//go:build !nomldsa
+//go:build !go1.27 && !nomldsa
 
 package tls
 
@@ -109,3 +109,8 @@ func parseMLDSAPrivateKey(der []byte) (crypto.PrivateKey, error) {
 	}
 	return priv, nil
 }
+
+// mldsaChainVerificationSupported is false for the CIRCL fallback: CIRCL can
+// only supply the leaf public key, while chain signatures are checked by
+// crypto/x509, which has no ML-DSA support before Go 1.27.
+const mldsaChainVerificationSupported = false

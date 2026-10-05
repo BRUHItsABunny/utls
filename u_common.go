@@ -653,6 +653,12 @@ var (
 	// Chrome w/ ML-DSA signature algorithms
 	HelloChrome_150     = ClientHelloID{helloChrome, "150", nil, nil}
 	HelloChrome_150_PSK = ClientHelloID{helloChrome, "150_PSK", nil, nil}
+	// Chrome w/ signature algorithm GREASE and empty trust_anchors extension
+	HelloChrome_152     = ClientHelloID{helloChrome, "152", nil, nil}
+	HelloChrome_152_PSK = ClientHelloID{helloChrome, "152_PSK", nil, nil}
+	// Chrome w/ trust_anchors extension populated from the Chrome Root Store
+	HelloChrome_154     = ClientHelloID{helloChrome, "154", nil, nil}
+	HelloChrome_154_PSK = ClientHelloID{helloChrome, "154_PSK", nil, nil}
 
 	HelloIOS_Auto     = HelloIOS_18_CFNet
 	HelloIOS_11_1     = ClientHelloID{helloIOS, "111", nil, nil} // legacy "111" means 11.1
@@ -682,7 +688,7 @@ var (
 
 func defaultChromeAutoID() ClientHelloID {
 	if goMLDSASupported() {
-		return HelloChrome_150
+		return HelloChrome_154
 	}
 	return HelloChrome_133
 }

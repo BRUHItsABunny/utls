@@ -18,6 +18,7 @@ import (
 	"math/rand"
 	"sort"
 	"strconv"
+	"sync"
 
 	"github.com/refraction-networking/utls/dicttls"
 )
@@ -1041,7 +1042,6 @@ func utlsIdToSpec(id ClientHelloID) (ClientHelloSpec, error) {
 				&PSKKeyExchangeModesExtension{Modes: []uint8{
 					PskModeDHE,
 				}},
-				&TrustAnchorsExtension{}, // draft-ietf-tls-trust-anchor-ids, empty list per Chrome behavior
 				&UtlsGREASEExtension{},
 			}),
 		}, nil
@@ -1129,6 +1129,178 @@ func utlsIdToSpec(id ClientHelloID) (ClientHelloSpec, error) {
 				&UtlsGREASEExtension{},
 			}),
 		}, nil
+	case HelloChrome_152:
+		signatureAlgorithms := []SignatureScheme{
+			GREASE_PLACEHOLDER, // BoringSSL ssl_grease_signature_algorithm, always first
+			MLDSA44,
+			MLDSA65,
+			MLDSA87,
+			ECDSAWithP256AndSHA256,
+			PSSWithSHA256,
+			PKCS1WithSHA256,
+			ECDSAWithP384AndSHA384,
+			PSSWithSHA384,
+			PKCS1WithSHA384,
+			PSSWithSHA512,
+			PKCS1WithSHA512,
+		}
+		return ClientHelloSpec{
+			CipherSuites: []uint16{
+				GREASE_PLACEHOLDER,
+				TLS_AES_128_GCM_SHA256,
+				TLS_AES_256_GCM_SHA384,
+				TLS_CHACHA20_POLY1305_SHA256,
+				TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+				TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+				TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+				TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+				TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+				TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+				TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA,
+				TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA,
+				TLS_RSA_WITH_AES_128_GCM_SHA256,
+				TLS_RSA_WITH_AES_256_GCM_SHA384,
+				TLS_RSA_WITH_AES_128_CBC_SHA,
+				TLS_RSA_WITH_AES_256_CBC_SHA,
+			},
+			CompressionMethods: []byte{
+				0x00, // compressionNone
+			},
+			Extensions: ShuffleChromeTLSExtensions([]TLSExtension{
+				&UtlsGREASEExtension{},
+				&KeyShareExtension{KeyShares: []KeyShare{
+					{Group: CurveID(GREASE_PLACEHOLDER), Data: []byte{0}},
+					{Group: X25519MLKEM768},
+					{Group: X25519},
+				}},
+				&SNIExtension{},
+				&ApplicationSettingsExtensionNew{
+					SupportedProtocols: []string{"h2"},
+				},
+				&RenegotiationInfoExtension{
+					Renegotiation: RenegotiateOnceAsClient,
+				},
+				&SupportedCurvesExtension{Curves: []CurveID{
+					GREASE_PLACEHOLDER,
+					X25519MLKEM768,
+					X25519,
+					CurveP256,
+					CurveP384,
+				}},
+				&UtlsCompressCertExtension{Algorithms: []CertCompressionAlgo{
+					CertCompressionBrotli,
+				}},
+				&SessionTicketExtension{},
+				&StatusRequestExtension{},
+				&ExtendedMasterSecretExtension{},
+				&SupportedVersionsExtension{Versions: []uint16{
+					GREASE_PLACEHOLDER,
+					VersionTLS13,
+					VersionTLS12,
+				}},
+				&SignatureAlgorithmsExtension{SupportedSignatureAlgorithms: signatureAlgorithms},
+				&SCTExtension{},
+				&SupportedPointsExtension{SupportedPoints: []byte{
+					0x00, // pointFormatUncompressed
+				}},
+				BoringGREASEECH(),
+				&ALPNExtension{AlpnProtocols: []string{
+					"h2",
+					"http/1.1",
+				}},
+				&PSKKeyExchangeModesExtension{Modes: []uint8{
+					PskModeDHE,
+				}},
+				&TrustAnchorsExtension{TrustAnchors: chrome152TrustAnchorIDs()}, // draft-ietf-tls-trust-anchor-ids, populated, order shuffled once per session
+				&UtlsGREASEExtension{},
+			}),
+		}, nil
+	case HelloChrome_154:
+		signatureAlgorithms := []SignatureScheme{
+			GREASE_PLACEHOLDER, // BoringSSL ssl_grease_signature_algorithm, always first
+			MLDSA44,
+			MLDSA65,
+			MLDSA87,
+			ECDSAWithP256AndSHA256,
+			PSSWithSHA256,
+			PKCS1WithSHA256,
+			ECDSAWithP384AndSHA384,
+			PSSWithSHA384,
+			PKCS1WithSHA384,
+			PSSWithSHA512,
+			PKCS1WithSHA512,
+		}
+		return ClientHelloSpec{
+			CipherSuites: []uint16{
+				GREASE_PLACEHOLDER,
+				TLS_AES_128_GCM_SHA256,
+				TLS_AES_256_GCM_SHA384,
+				TLS_CHACHA20_POLY1305_SHA256,
+				TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+				TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+				TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+				TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+				TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+				TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+				TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA,
+				TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA,
+				TLS_RSA_WITH_AES_128_GCM_SHA256,
+				TLS_RSA_WITH_AES_256_GCM_SHA384,
+				TLS_RSA_WITH_AES_128_CBC_SHA,
+				TLS_RSA_WITH_AES_256_CBC_SHA,
+			},
+			CompressionMethods: []byte{
+				0x00, // compressionNone
+			},
+			Extensions: ShuffleChromeTLSExtensions([]TLSExtension{
+				&UtlsGREASEExtension{},
+				&KeyShareExtension{KeyShares: []KeyShare{
+					{Group: CurveID(GREASE_PLACEHOLDER), Data: []byte{0}},
+					{Group: X25519MLKEM768},
+					{Group: X25519},
+				}},
+				&SNIExtension{},
+				&ApplicationSettingsExtensionNew{
+					SupportedProtocols: []string{"h2"},
+				},
+				&RenegotiationInfoExtension{
+					Renegotiation: RenegotiateOnceAsClient,
+				},
+				&SupportedCurvesExtension{Curves: []CurveID{
+					GREASE_PLACEHOLDER,
+					X25519MLKEM768,
+					X25519,
+					CurveP256,
+					CurveP384,
+				}},
+				&UtlsCompressCertExtension{Algorithms: []CertCompressionAlgo{
+					CertCompressionBrotli,
+				}},
+				&SessionTicketExtension{},
+				&StatusRequestExtension{},
+				&ExtendedMasterSecretExtension{},
+				&SupportedVersionsExtension{Versions: []uint16{
+					GREASE_PLACEHOLDER,
+					VersionTLS13,
+					VersionTLS12,
+				}},
+				&SignatureAlgorithmsExtension{SupportedSignatureAlgorithms: signatureAlgorithms},
+				&SCTExtension{},
+				&SupportedPointsExtension{SupportedPoints: []byte{
+					0x00, // pointFormatUncompressed
+				}},
+				BoringGREASEECH(),
+				&ALPNExtension{AlpnProtocols: []string{
+					"h2",
+					"http/1.1",
+				}},
+				&PSKKeyExchangeModesExtension{Modes: []uint8{
+					PskModeDHE,
+				}},
+				&TrustAnchorsExtension{TrustAnchors: chrome154TrustAnchorIDs()}, // draft-ietf-tls-trust-anchor-ids, populated from the Chrome Root Store
+				&UtlsGREASEExtension{},
+			}),
+		}, nil
 	case HelloChrome_146_PSK:
 		return ClientHelloSpec{
 			CipherSuites: []uint16{
@@ -1206,7 +1378,6 @@ func utlsIdToSpec(id ClientHelloID) (ClientHelloSpec, error) {
 					"h2",
 					"http/1.1",
 				}},
-				&TrustAnchorsExtension{}, // draft-ietf-tls-trust-anchor-ids, empty list per Chrome behavior
 				&UtlsGREASEExtension{},
 				&UtlsPreSharedKeyExtension{},
 			}),
@@ -1292,6 +1463,180 @@ func utlsIdToSpec(id ClientHelloID) (ClientHelloSpec, error) {
 					"h2",
 					"http/1.1",
 				}},
+				&UtlsGREASEExtension{},
+				&UtlsPreSharedKeyExtension{},
+			}),
+		}, nil
+	case HelloChrome_152_PSK:
+		signatureAlgorithms := []SignatureScheme{
+			GREASE_PLACEHOLDER, // BoringSSL ssl_grease_signature_algorithm, always first
+			MLDSA44,
+			MLDSA65,
+			MLDSA87,
+			ECDSAWithP256AndSHA256,
+			PSSWithSHA256,
+			PKCS1WithSHA256,
+			ECDSAWithP384AndSHA384,
+			PSSWithSHA384,
+			PKCS1WithSHA384,
+			PSSWithSHA512,
+			PKCS1WithSHA512,
+		}
+		return ClientHelloSpec{
+			CipherSuites: []uint16{
+				GREASE_PLACEHOLDER,
+				TLS_AES_128_GCM_SHA256,
+				TLS_AES_256_GCM_SHA384,
+				TLS_CHACHA20_POLY1305_SHA256,
+				TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+				TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+				TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+				TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+				TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305,
+				TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305,
+				TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA,
+				TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA,
+				TLS_RSA_WITH_AES_128_GCM_SHA256,
+				TLS_RSA_WITH_AES_256_GCM_SHA384,
+				TLS_RSA_WITH_AES_128_CBC_SHA,
+				TLS_RSA_WITH_AES_256_CBC_SHA,
+			},
+			CompressionMethods: []byte{
+				0x00, // compressionNone
+			},
+			Extensions: ShuffleChromeTLSExtensions([]TLSExtension{
+				&UtlsGREASEExtension{},
+				&ApplicationSettingsExtensionNew{
+					SupportedProtocols: []string{"h2"},
+				},
+				&SupportedVersionsExtension{Versions: []uint16{
+					GREASE_PLACEHOLDER,
+					VersionTLS13,
+					VersionTLS12,
+				}},
+				&SCTExtension{},
+				BoringGREASEECH(),
+				&KeyShareExtension{KeyShares: []KeyShare{
+					{Group: CurveID(GREASE_PLACEHOLDER), Data: []byte{0}},
+					{Group: X25519MLKEM768},
+					{Group: X25519},
+				}},
+				&SignatureAlgorithmsExtension{SupportedSignatureAlgorithms: signatureAlgorithms},
+				&SupportedCurvesExtension{Curves: []CurveID{
+					GREASE_PLACEHOLDER,
+					X25519MLKEM768,
+					X25519,
+					CurveP256,
+					CurveP384,
+				}},
+				&UtlsCompressCertExtension{Algorithms: []CertCompressionAlgo{
+					CertCompressionBrotli,
+				}},
+				&ExtendedMasterSecretExtension{},
+				&SessionTicketExtension{},
+				&SNIExtension{},
+				&RenegotiationInfoExtension{
+					Renegotiation: RenegotiateOnceAsClient,
+				},
+				&PSKKeyExchangeModesExtension{Modes: []uint8{
+					PskModeDHE,
+				}},
+				&SupportedPointsExtension{SupportedPoints: []byte{
+					0x00, // pointFormatUncompressed
+				}},
+				&StatusRequestExtension{},
+				&ALPNExtension{AlpnProtocols: []string{
+					"h2",
+					"http/1.1",
+				}},
+				&TrustAnchorsExtension{TrustAnchors: chrome152TrustAnchorIDs()}, // draft-ietf-tls-trust-anchor-ids, populated, order shuffled once per session
+				&UtlsGREASEExtension{},
+				&UtlsPreSharedKeyExtension{},
+			}),
+		}, nil
+	case HelloChrome_154_PSK:
+		signatureAlgorithms := []SignatureScheme{
+			GREASE_PLACEHOLDER, // BoringSSL ssl_grease_signature_algorithm, always first
+			MLDSA44,
+			MLDSA65,
+			MLDSA87,
+			ECDSAWithP256AndSHA256,
+			PSSWithSHA256,
+			PKCS1WithSHA256,
+			ECDSAWithP384AndSHA384,
+			PSSWithSHA384,
+			PKCS1WithSHA384,
+			PSSWithSHA512,
+			PKCS1WithSHA512,
+		}
+		return ClientHelloSpec{
+			CipherSuites: []uint16{
+				GREASE_PLACEHOLDER,
+				TLS_AES_128_GCM_SHA256,
+				TLS_AES_256_GCM_SHA384,
+				TLS_CHACHA20_POLY1305_SHA256,
+				TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+				TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+				TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+				TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+				TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305,
+				TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305,
+				TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA,
+				TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA,
+				TLS_RSA_WITH_AES_128_GCM_SHA256,
+				TLS_RSA_WITH_AES_256_GCM_SHA384,
+				TLS_RSA_WITH_AES_128_CBC_SHA,
+				TLS_RSA_WITH_AES_256_CBC_SHA,
+			},
+			CompressionMethods: []byte{
+				0x00, // compressionNone
+			},
+			Extensions: ShuffleChromeTLSExtensions([]TLSExtension{
+				&UtlsGREASEExtension{},
+				&ApplicationSettingsExtensionNew{
+					SupportedProtocols: []string{"h2"},
+				},
+				&SupportedVersionsExtension{Versions: []uint16{
+					GREASE_PLACEHOLDER,
+					VersionTLS13,
+					VersionTLS12,
+				}},
+				&SCTExtension{},
+				BoringGREASEECH(),
+				&KeyShareExtension{KeyShares: []KeyShare{
+					{Group: CurveID(GREASE_PLACEHOLDER), Data: []byte{0}},
+					{Group: X25519MLKEM768},
+					{Group: X25519},
+				}},
+				&SignatureAlgorithmsExtension{SupportedSignatureAlgorithms: signatureAlgorithms},
+				&SupportedCurvesExtension{Curves: []CurveID{
+					GREASE_PLACEHOLDER,
+					X25519MLKEM768,
+					X25519,
+					CurveP256,
+					CurveP384,
+				}},
+				&UtlsCompressCertExtension{Algorithms: []CertCompressionAlgo{
+					CertCompressionBrotli,
+				}},
+				&ExtendedMasterSecretExtension{},
+				&SessionTicketExtension{},
+				&SNIExtension{},
+				&RenegotiationInfoExtension{
+					Renegotiation: RenegotiateOnceAsClient,
+				},
+				&PSKKeyExchangeModesExtension{Modes: []uint8{
+					PskModeDHE,
+				}},
+				&SupportedPointsExtension{SupportedPoints: []byte{
+					0x00, // pointFormatUncompressed
+				}},
+				&StatusRequestExtension{},
+				&ALPNExtension{AlpnProtocols: []string{
+					"h2",
+					"http/1.1",
+				}},
+				&TrustAnchorsExtension{TrustAnchors: chrome154TrustAnchorIDs()}, // draft-ietf-tls-trust-anchor-ids, populated from the Chrome Root Store
 				&UtlsGREASEExtension{},
 				&UtlsPreSharedKeyExtension{},
 			}),
@@ -3410,6 +3755,76 @@ func utlsIdToSpec(id ClientHelloID) (ClientHelloSpec, error) {
 	}
 }
 
+// chrome154TrustAnchorIDs returns the trust anchor IDs Chrome 154 advertises in
+// its trust_anchors extension, captured from Chrome 154.0.8037.98. Each entry is
+// the DER contents of a relative OID under 1.3.6.1.4.1. A fresh slice is
+// returned so callers may modify the spec they receive.
+func chrome154TrustAnchorIDs() [][]byte {
+	return [][]byte{
+		{0x82, 0xdf, 0x13, 0x02, 0x01},                   // 44947.2.1
+		{0x82, 0xdf, 0x13, 0x02, 0x06},                   // 44947.2.6
+		{0x82, 0xdf, 0x13, 0x02, 0x0d},                   // 44947.2.13
+		{0x82, 0xdf, 0x13, 0x02, 0x0e},                   // 44947.2.14
+		{0x82, 0xdf, 0x13, 0x02, 0x0f},                   // 44947.2.15
+		{0x82, 0xdf, 0x13, 0x02, 0x12},                   // 44947.2.18
+		{0x82, 0xdf, 0x13, 0x02, 0x13},                   // 44947.2.19
+		{0x82, 0xdf, 0x13, 0x02, 0x14},                   // 44947.2.20
+		{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x07}, // 52580.200109.1.7
+		{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x08}, // 52580.200109.1.8
+		{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x09}, // 52580.200109.1.9
+		{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x0a}, // 52580.200109.1.10
+		{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x0b}, // 52580.200109.1.11
+		{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x0c}, // 52580.200109.1.12
+		{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x0d}, // 52580.200109.1.13
+		{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x12}, // 52580.200109.1.18
+		{0x83, 0x9a, 0x64, 0x8c, 0x9b, 0x2d, 0x01, 0x13}, // 52580.200109.1.19
+		{0xd6, 0x79, 0x09, 0x01},                         // 11129.9.1
+		{0xd6, 0x79, 0x09, 0x04},                         // 11129.9.4
+		{0xd6, 0x79, 0x09, 0x05},                         // 11129.9.5
+		{0xd6, 0x79, 0x09, 0x06},                         // 11129.9.6
+		{0xd6, 0x79, 0x09, 0x07},                         // 11129.9.7
+		{0xd6, 0x79, 0x09, 0x08},                         // 11129.9.8
+		{0xd6, 0x79, 0x09, 0x0a},                         // 11129.9.10
+		{0xd6, 0x79, 0x09, 0x0b},                         // 11129.9.11
+		{0xd6, 0x79, 0x09, 0x0c},                         // 11129.9.12
+		{0xd6, 0x79, 0x09, 0x0d},                         // 11129.9.13
+		{0xd6, 0x79, 0x09, 0x0f},                         // 11129.9.15
+	}
+}
+
+var chrome152TrustAnchorOrder struct {
+	once sync.Once
+	ids  [][]byte
+}
+
+// chrome152TrustAnchorIDs returns the same trust anchor IDs as
+// chrome154TrustAnchorIDs, in an order that is shuffled once per process.
+// Chrome 152 and 153 shuffled the list once per browser session, so every
+// connection from the same session advertised the same order; Chrome 154
+// started sorting it.
+func chrome152TrustAnchorIDs() [][]byte {
+	chrome152TrustAnchorOrder.once.Do(func() {
+		ids := chrome154TrustAnchorIDs()
+		var r *rand.Rand
+		if seed, err := crand.Int(crand.Reader, big.NewInt(math.MaxInt64)); err == nil {
+			r = rand.New(rand.NewSource(seed.Int64()))
+		} else {
+			// warning: random could be deterministic
+			r = rand.New(rand.NewSource(rand.Int63()))
+		}
+		r.Shuffle(len(ids), func(i, j int) {
+			ids[i], ids[j] = ids[j], ids[i]
+		})
+		chrome152TrustAnchorOrder.ids = ids
+	})
+
+	ids := make([][]byte, len(chrome152TrustAnchorOrder.ids))
+	for i, id := range chrome152TrustAnchorOrder.ids {
+		ids[i] = append([]byte(nil), id...)
+	}
+	return ids
+}
+
 // ShuffleChromeTLSExtensions shuffles the extensions in the ClientHelloSpec to avoid ossification.
 // It shuffles every extension except GREASE, padding and pre_shared_key extensions.
 //
@@ -3520,7 +3935,7 @@ func (uconn *UConn) ApplyPreset(p *ClientHelloSpec) error {
 	}
 
 	// Currently, GREASE is assumed to come from BoringSSL
-	grease_bytes := make([]byte, 2*ssl_grease_last_index)
+	grease_bytes := make([]byte, 2*len(uconn.greaseSeed))
 	grease_extensions_seen := 0
 	_, err = io.ReadFull(uconn.config.rand(), grease_bytes)
 	if err != nil {
@@ -3682,6 +4097,12 @@ func (uconn *UConn) ApplyPreset(p *ClientHelloSpec) error {
 			for i := range ext.Versions {
 				if isGREASEUint16(ext.Versions[i]) { // just in case the user set a GREASE value instead of unGREASEd
 					ext.Versions[i] = GetBoringGREASEValue(uconn.greaseSeed, ssl_grease_version)
+				}
+			}
+		case *SignatureAlgorithmsExtension:
+			for i := range ext.SupportedSignatureAlgorithms {
+				if isGREASEUint16(uint16(ext.SupportedSignatureAlgorithms[i])) {
+					ext.SupportedSignatureAlgorithms[i] = SignatureScheme(GetBoringGREASEValue(uconn.greaseSeed, ssl_grease_signature_algorithm))
 				}
 			}
 		case *NPNExtension:

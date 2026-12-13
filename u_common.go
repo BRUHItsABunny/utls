@@ -651,6 +651,12 @@ var (
 	// Chrome w/ ML-DSA signature algorithms
 	HelloChrome_150     = ClientHelloID{helloChrome, "150", nil, nil}
 	HelloChrome_150_PSK = ClientHelloID{helloChrome, "150_PSK", nil, nil}
+	// Chrome w/ signature algorithm GREASE and trust_anchors, in an order shuffled once per session
+	HelloChrome_152     = ClientHelloID{helloChrome, "152", nil, nil}
+	HelloChrome_152_PSK = ClientHelloID{helloChrome, "152_PSK", nil, nil}
+	// Chrome w/ trust_anchors sorted, populated from the Chrome Root Store
+	HelloChrome_154     = ClientHelloID{helloChrome, "154", nil, nil}
+	HelloChrome_154_PSK = ClientHelloID{helloChrome, "154_PSK", nil, nil}
 	// Chrome 155.0.8059.40 on macOS, with ML-DSA signatures and a snapshot of
 	// the Chrome Root Store trust anchor IDs. See testdata/chrome155_clienthello.md.
 	HelloChrome_155 = ClientHelloID{helloChrome, "155", nil, nil}

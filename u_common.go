@@ -645,7 +645,9 @@ var (
 	// Chrome w/ ML-KEM curve
 	HelloChrome_131 = ClientHelloID{helloChrome, "131", nil, nil}
 	// Chrome w/ New ALPS codepoint
-	HelloChrome_133 = ClientHelloID{helloChrome, "133", nil, nil}
+	HelloChrome_133     = ClientHelloID{helloChrome, "133", nil, nil}
+	HelloChrome_146     = ClientHelloID{helloChrome, "146", nil, nil}
+	HelloChrome_146_PSK = ClientHelloID{helloChrome, "146_PSK", nil, nil}
 	// Chrome 155.0.8059.40 on macOS, with ML-DSA signatures and a snapshot of
 	// the Chrome Root Store trust anchor IDs. See testdata/chrome155_clienthello.md.
 	HelloChrome_155 = ClientHelloID{helloChrome, "155", nil, nil}

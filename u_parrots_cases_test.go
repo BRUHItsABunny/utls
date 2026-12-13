@@ -71,6 +71,8 @@ func TestChromeProfilesGenerateSpec(t *testing.T) {
 		HelloChrome_133,
 		HelloChrome_146,
 		HelloChrome_146_PSK,
+		HelloChrome_150,
+		HelloChrome_150_PSK,
 	} {
 		t.Run(id.Str(), func(t *testing.T) {
 			spec, err := UTLSIdToSpec(id)
